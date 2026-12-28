@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path fill="#1550c3" d="M0 19L20 0 40 19 32 25 20 13 8 25Z"/><path fill="#00caf3" d="M20 24l6 7-6 7-6-7zM0 19l6-6 8 6-6 6zm40 0-6-6-8 6 6 6z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200" fill="none">
+  <title>Твабуга</title>
+  <defs>
+    <linearGradient id="alabugaMain" x1="40" y1="40" x2="160" y2="160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0077E6"/>
+      <stop offset="100%" stop-color="#002B7A"/>
+    </linearGradient>
+    <linearGradient id="alabugaCyan" x1="50" y1="50" x2="150" y2="140" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38C6FF"/>
+      <stop offset="100%" stop-color="#0088FF"/>
+    </linearGradient>
+  </defs>
+  <circle cx="100" cy="100" r="96" fill="#FFFFFF"/>
+  <polygon points="58,86 96,46 112,78 78,102" fill="url(#alabugaCyan)"/>
+  <polygon points="44,104 106,56 118,98 76,122" fill="url(#alabugaMain)"/>
+  <polygon points="76,122 118,98 146,84 134,132 86,144" fill="url(#alabugaCyan)"/>
+  <polygon points="118,98 138,68 154,84 146,102" fill="url(#alabugaMain)"/>
+  <polygon points="152,76 174,72 154,88" fill="#00A8E8"/>
+  <polygon points="52,138 68,126 80,142 64,154" fill="url(#alabugaMain)"/>
+</svg>

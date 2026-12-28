@@ -84,11 +84,11 @@ function Login({ run }) {
   return (
     <main className="login">
       <div className="brand">
-        <img src="/logo.svg" />
-        Пульс
+        <img src="/logo.svg" alt="" />
+        Твабуга
       </div>
       <article>
-        <h2>{reg ? "Создать аккаунт" : "Войти в Пульс"}</h2>
+        <h2>{reg ? "Создать аккаунт" : "Войти в «Твабугу»"}</h2>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -659,8 +659,8 @@ function App() {
       <header>
         <section>
           <button className="brand" onClick={() => go(0)}>
-            <img src="/logo.svg" />
-            Пульс
+            <img src="/logo.svg" alt="" />
+            Твабуга
           </button>
           <span />
           <button onClick={() => M({ people: users })}>
