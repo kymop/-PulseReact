@@ -1,0 +1,60 @@
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+const server = spawn(process.execPath, ["server.js"], {
+  env: { ...process.env, PORT: "31825", DB: ":memory:" },
+});
+function client() {
+  let cookie = "";
+  return async (action, fields = {}, expected = 200) => {
+    const r = await fetch("http://127.0.0.1:31825/api", {
+      method: "POST",
+      headers: { cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ action, ...fields }),
+    });
+    cookie = r.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    const d = await r.json();
+    assert.equal(r.status, expected, action + " " + d.error);
+    return d;
+  };
+}
+try {
+  await once(server.stdout, "data");
+  const a = client(),
+    b = client(),
+    other = client();
+  const account = { name: "Anna", id: "anna", password: "only-test-123" };
+  await a("register", account);
+  await b("register", { ...account, name: "Boris", id: "boris" });
+  await other("demo");
+  await b("follow", { target: "anna" });
+  const p = (await a("publish", { text: "Привет #тест", poll: ["Да", "Нет"] }))
+    .posts[0];
+  const post = p.id;
+  await b("like", { post });
+  await b("bookmark", { post });
+  await b("share", { post });
+  await b("publish", { reply: post, text: "Привет!" });
+  await b("vote", { post, index: 1 });
+  await b("vote", { post, index: 1 }, 400);
+  await b("delete", { post }, 400);
+  await b("message", { target: "anna", text: "Личное сообщение" });
+  const d = await a("state");
+  assert.equal(d.me.notifications.length, 4);
+  assert.equal(d.messages[0].text, "Личное сообщение");
+  assert.equal(d.posts[0].reply, post);
+  assert.deepEqual(d.posts[1].counts, [0, 1]);
+  assert.equal(d.posts[1].choice, undefined);
+  assert.equal((await other("state")).messages.length, 0);
+  await a("block", { target: "boris" });
+  await b("message", { target: "anna", text: "test" }, 400);
+  await a("logout");
+  assert.equal((await a("state")).guest, true);
+  await a("login", account);
+  await a("delete", { post });
+  console.log(
+    "OK: accounts, follows, posts, votes, replies, alerts, chats, access control",
+  );
+} finally {
+  server.kill();
+}
