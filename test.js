@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 const server = spawn(process.execPath, ["server.js"], {
-  env: { ...process.env, PORT: "31825", DB: ":memory:" },
+  env: { ...process.env, HOST: "127.0.0.1", PORT: "31825", DB: ":memory:" },
 });
 function client() {
   let cookie = "";
@@ -24,13 +24,40 @@ try {
     b = client(),
     other = client();
   const account = { name: "Anna", id: "anna", password: "only-test-123" };
-  await a("register", account);
+  assert.equal((await a("register", account)).me.role, "admin");
   await b("register", { ...account, name: "Boris", id: "boris" });
-  await other("demo");
+  const third = { ...account, id: "carol", role: "admin" };
+  assert.equal((await other("register", third)).me.role, "user");
+  await other("role", { target: "boris", role: "admin" }, 403);
+  await a("role", { target: "anna", role: "user" }, 403);
+  await a("role", { target: "boris", role: "manager" });
+  assert.equal((await b("state")).me.role, "manager");
+  await b("role", { target: "carol", role: "admin" }, 403);
+  await b("suspend", { target: "anna", disabled: true }, 403);
+  const temp = (await other("publish", { text: "test" })).posts[0].id;
+  await b("moderate", { post: temp });
+  await b("suspend", { target: "carol", disabled: true });
+  assert.equal((await other("state")).guest, true);
+  await other("publish", { text: "blocked" }, 401);
+  await other("login", third, 403);
+  await b("suspend", { target: "carol", disabled: false });
+  await other("login", third);
+  const duplicate = client();
+  await duplicate("login", third);
+  await other("password", {
+    current: third.password,
+    password: "changed-1234",
+  });
+  assert.equal((await duplicate("state")).guest, true);
+  await duplicate("login", third, 400);
+  await duplicate("login", { ...third, password: "changed-1234" });
+  assert.equal((await other("state")).panel, undefined);
+
   await b("follow", { target: "anna" });
   const p = (await a("publish", { text: "Привет #тест", poll: ["Да", "Нет"] }))
     .posts[0];
   const post = p.id;
+  await b("moderate", { post }, 403);
   await b("like", { post });
   await b("bookmark", { post });
   await b("share", { post });
@@ -48,6 +75,8 @@ try {
   assert.equal((await other("state")).messages.length, 0);
   await a("block", { target: "boris" });
   await b("message", { target: "anna", text: "test" }, 400);
+  await a("role", { target: "boris", role: "user" });
+  await b("suspend", { target: "carol", disabled: true }, 403);
   await a("logout");
   assert.equal((await a("state")).guest, true);
   await a("login", account);

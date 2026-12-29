@@ -532,3 +532,123 @@ footer {
     width: 18px;
   }
 }
+.auth {
+  max-width: 466px;
+  margin: 0 auto;
+  padding: clamp(24px, 8vh, 95px) 16px 40px;
+}
+.auth .brand {
+  justify-content: center;
+  gap: 12px;
+  font-size: 28px;
+  margin-bottom: 24px;
+}
+.auth .brand img {
+  width: 50px;
+}
+.auth article {
+  padding: clamp(18px, 5vw, 28px);
+  box-shadow: 0 12px 50px #0001;
+}
+.authTabs {
+  display: flex;
+  padding: 5px;
+  border-radius: 15px;
+  background: var(--bg);
+  margin-bottom: 22px;
+}
+.authTabs a {
+  width: 50%;
+  text-align: center;
+  padding: 10px;
+  color: var(--sub);
+}
+.authTabs .active {
+  color: var(--text);
+  background: var(--panel);
+  border-radius: 11px;
+  box-shadow: 0 2px 6px #0002;
+  font-weight: 600;
+}
+.auth h2 {
+  margin-bottom: 18px;
+}
+.hint,
+.auth > small {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  justify-content: center;
+  color: var(--sub);
+}
+.hint {
+  background: var(--soft);
+  border-radius: 13px;
+  padding: 12px;
+}
+.hint svg,
+.panel section > svg {
+  color: var(--blue);
+}
+.field {
+  font-size: 14px;
+  margin-top: 16px;
+}
+.field input:not([hidden]) {
+  display: block;
+  margin: 6px 0 0;
+}
+.field small {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+}
+.pass {
+  position: relative;
+}
+.pass input:not([hidden]) {
+  padding-right: 46px;
+}
+.pass button {
+  position: absolute;
+  right: 4px;
+  top: 6px;
+}
+.auth form .primary {
+  margin-top: 24px;
+  padding: 14px;
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.roleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.roleRow select {
+  font: inherit;
+  background: var(--soft);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px;
+}
+.panel .switch {
+  margin-top: 16px;
+}
+.panel section button {
+  overflow-wrap: anywhere;
+}
+.panel .switch button {
+  padding: 9px 10px;
+  font-size: 14px;
+}
+.panel input {
+  background: var(--bg);
+}

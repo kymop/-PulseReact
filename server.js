@@ -1,14 +1,14 @@
 import { createServer } from "node:http";
-import { DatabaseSync } from "node:sqlite";
+import { load, save } from "./database.js";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-const db = new DatabaseSync(process.env.DB || "pulse.sqlite");
-db.exec("CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY,data TEXT)");
 const uid = () => randomBytes(18).toString("hex");
 const user = (id, name, bio = "") => ({
   id,
   name,
   bio,
+  role: "user",
+  disabled: false,
   following: [],
   blocked: [],
   muted: [],
@@ -67,13 +67,31 @@ function seed() {
   );
   return { users, posts, messages: [], sessions: {}, auth: {} };
 }
-let state =
-  JSON.parse(
-    db.prepare("SELECT data FROM state WHERE id=1").get()?.data || "null",
-  ) || seed();
-const save = (s) =>
-  db.prepare("INSERT OR REPLACE INTO state VALUES(1,?)").run(JSON.stringify(s));
-save(state);
+let state = load(seed);
+if (process.argv[2] === "admin") {
+  const id = process.argv[3]?.toLowerCase();
+  const u = state.users.find(
+    (u) => u.id === id && Object.hasOwn(state.auth, id),
+  );
+  if (!u) throw Error("Укажите ник зарегистрированного пользователя");
+  const next = structuredClone(state);
+  Object.assign(
+    next.users.find((x) => x.id === id),
+    { role: "admin", disabled: false },
+  );
+  next.audit.push({
+    time: Date.now(),
+    by: "local",
+    text: "Назначен администратор",
+    target: id,
+  });
+  save(next, state);
+  console.log("Администратор @" + id);
+  process.exit(0);
+}
+function permit(condition, message = "Недостаточно прав") {
+  if (!condition) throw Object.assign(Error(message), { status: 403 });
+}
 function check(ok, msg = "Действие недоступно") {
   if (!ok) throw Error(msg);
 }
@@ -87,16 +105,16 @@ function toggle(a, id) {
   return a.includes(id);
 }
 const hash = (pass, salt) => scryptSync(pass, salt, 64).toString("hex");
-function api(s, b, token, res) {
+function api(s, b, token, res, local) {
   const a = b.action,
     find = (id) => s.users.find((u) => u.id === id);
   let me =
     Object.hasOwn(s.sessions, token) && s.sessions[token].until > Date.now()
       ? find(s.sessions[token].id)
       : null;
-  if (["register", "login", "demo"].includes(a)) {
-    const id =
-      a === "demo" ? "qwp_" + uid().slice(0, 6) : str(b.id, 20).toLowerCase();
+  const first = Object.keys(s.auth).length === 0;
+  if (a === "register" || a === "login") {
+    const id = str(b.id, 20).toLowerCase();
     check(
       /^[a-z][a-z0-9_]{2,19}$/.test(id) && !Object.hasOwn(Object.prototype, id),
       "Ник от 3 до 20 символов, начните с латинской буквы",
@@ -114,10 +132,16 @@ function api(s, b, token, res) {
         "Неверный логин или пароль",
       );
       me = find(id);
+      permit(!me.disabled, "Доступ к аккаунту приостановлен");
     } else {
       check(!find(id), "Ник уже занят");
-      me = user(id, a === "demo" ? "QWP" : str(b.name, 40) || id);
-      if (a === "register") {
+      permit(
+        !first || local,
+        "Создайте администратора на компьютере с сервером",
+      );
+      me = user(id, str(b.name, 40) || id);
+      if (first) me.role = "admin";
+      {
         check(
           typeof b.password === "string" &&
             b.password.length >= 8 &&
@@ -126,10 +150,11 @@ function api(s, b, token, res) {
         );
         const salt = uid();
         s.auth[id] = { salt, hash: hash(b.password, salt) };
-      } else me.demo = true;
+      }
       me.following = ["polytech", "itclub"];
       s.users.push(me);
     }
+    delete s.sessions[token];
     token = uid();
     s.sessions[token] = { id, until: Date.now() + 2592000000 };
     res.setHeader(
@@ -142,12 +167,77 @@ function api(s, b, token, res) {
     me = null;
     res.setHeader("Set-Cookie", "pulse=; Path=/; Max-Age=0");
   }
-  if (!me) return { guest: true };
+  if (!me || me.disabled) {
+    if (!["state", "logout"].includes(a))
+      throw Object.assign(Error("Войдите в аккаунт"), { status: 401 });
+    return { guest: true, first, local };
+  }
+  const admin = me.role === "admin",
+    staff = admin || me.role === "manager";
+  const allowed = (u) => staff && u && u !== me && (admin || u.role === "user");
+  function revoke(target) {
+    for (const [k, v] of Object.entries(s.sessions))
+      if (v.id === target && k !== token) delete s.sessions[k];
+  }
+  function log(text, target) {
+    s.audit.push({ time: Date.now(), by: me.id, text, target });
+  }
+
   const id = me.id,
     ok = (u) => u && !u.blocked.includes(id) && !me.blocked.includes(u.id);
   const other = find(b.target),
     get = (k) => s.posts.find((x) => x.id === k && ok(find(x.by))),
     p = get(b.post);
+
+  if (a === "role") {
+    permit(admin && other && other !== me && Object.hasOwn(s.auth, other.id));
+    check(["admin", "manager", "user"].includes(b.role));
+    other.role = b.role;
+    log(
+      "Роль → " +
+        { admin: "админ", manager: "менеджер", user: "пользователь" }[b.role],
+      other.id,
+    );
+  }
+  if (a === "suspend") {
+    permit(
+      allowed(other) &&
+        Object.hasOwn(s.auth, other.id) &&
+        other.role !== "admin",
+    );
+    check(typeof b.disabled === "boolean");
+    other.disabled = b.disabled;
+    if (other.disabled) revoke(other.id);
+    log(other.disabled ? "Доступ закрыт" : "Доступ восстановлен", other.id);
+  }
+  if (a === "password") {
+    const rec = s.auth[id];
+    check(
+      rec &&
+        typeof b.current === "string" &&
+        b.current.length <= 128 &&
+        timingSafeEqual(
+          Buffer.from(rec.hash),
+          Buffer.from(hash(b.current, rec.salt)),
+        ),
+      "Неверный текущий пароль",
+    );
+    check(
+      typeof b.password === "string" &&
+        b.password.length >= 8 &&
+        b.password.length <= 128,
+      "Пароль от 8 до 128 символов",
+    );
+    const salt = uid();
+    s.auth[id] = { salt, hash: hash(b.password, salt) };
+    revoke(id);
+  }
+  if (a === "moderate") {
+    const item = s.posts.find((x) => x.id === b.post);
+    permit(item && allowed(find(item.by)));
+    s.posts = s.posts.filter((x) => x !== item);
+    log("Удалена запись", item.by);
+  }
   function notify(u, text, link) {
     if (u && u !== me && ok(u) && !u.muted.includes(id))
       u.notifications.unshift({ by: id, text, link, time: Date.now() });
@@ -268,6 +358,25 @@ function api(s, b, token, res) {
       if (m.to === id && m.by === b.target) m.seen = true;
   return {
     me,
+    ...(staff
+      ? {
+          panel: {
+            accounts: s.users
+              .filter((u) => Object.hasOwn(s.auth, u.id))
+              .map(({ id, role, disabled }) => ({ id, role, disabled })),
+            audit: s.audit.slice(-50).reverse(),
+            posts: s.posts
+              .filter((x) => allowed(find(x.by)))
+              .map(({ id, by, text, image, time }) => ({
+                id,
+                by,
+                text,
+                image,
+                time,
+              })),
+          },
+        }
+      : {}),
     users: s.users.map(({ id, name, bio, avatar, following, pin }) => ({
       id,
       name,
@@ -334,14 +443,20 @@ createServer(async (req, res) => {
       b,
       req.headers.cookie?.match(/(?:^|; *)pulse=([a-f0-9]+)/)?.[1],
       res,
+      ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(
+        req.socket.remoteAddress,
+      ) &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(
+          new URL("http://" + req.headers.host).hostname,
+        ),
     );
     if (s !== state) {
-      save(s);
+      save(s, state);
       state = s;
     }
     res.end(JSON.stringify(data));
   } catch (e) {
-    res.writeHead(400);
+    res.writeHead(e.status || 400);
     res.end(JSON.stringify({ error: e.message }));
   }
 }).listen(

@@ -1,3 +1,5 @@
+import { Login, Panel, PasswordForm, roles } from "./Accounts.jsx";
+import { ShieldCheck } from "lucide-react";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -79,51 +81,6 @@ function Photo({ set, small = false }) {
     </label>
   );
 }
-function Login({ run }) {
-  const [reg, R] = state(false);
-  return (
-    <main className="login">
-      <div className="brand">
-        <img src="/logo.svg" alt="" />
-        Твабуга
-      </div>
-      <article>
-        <h2>{reg ? "Создать аккаунт" : "Войти в «Твабугу»"}</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(
-              reg ? "register" : "login",
-              Object.fromEntries(new FormData(e.target)),
-            );
-          }}
-        >
-          {reg && (
-            <input name="name" placeholder="Ваше имя" maxLength="40" required />
-          )}
-          <input
-            name="id"
-            placeholder="Ник без @ • латиница"
-            required
-            autoCapitalize="none"
-          />
-          <input
-            name="password"
-            type="password"
-            minLength="8"
-            placeholder="Пароль от 8 символов"
-            required
-          />
-          <button className="primary">{reg ? "Создать" : "Войти"}</button>
-        </form>
-        <button onClick={() => R(!reg)}>
-          {reg ? "Уже есть аккаунт" : "Регистрация"}
-        </button>
-      </article>
-      <button onClick={() => run("demo")}>Попробовать без регистрации →</button>
-    </main>
-  );
-}
 function App() {
   const [data, D] = state(null),
     [route, R] = state(location.hash.slice(1) || "0"),
@@ -148,11 +105,16 @@ function App() {
           body: JSON.stringify({ action, ...body }),
         }),
         d = await r.json();
+      if (r.status === 401) {
+        D({ guest: true });
+        M(null);
+        go("login");
+      }
       if (d.error) throw Error(d.error);
       if (n === serial.current) D(d);
       if (["login", "register", "logout", "demo"].includes(action)) {
         M(null);
-        go(0);
+        go(action === "logout" ? "login" : 0);
       }
       return true;
     } catch (e) {
@@ -212,7 +174,11 @@ function App() {
   if (!me)
     return (
       <>
-        {data ? <Login run={run} /> : <center>Загрузка…</center>}
+        {data ? (
+          <Login {...{ run, data, route, tell }} />
+        ) : (
+          <center>Загрузка…</center>
+        )}
         {notice}
       </>
     );
@@ -619,6 +585,16 @@ function App() {
               ) : (
                 <>
                   {follow(u)}
+                  {p && data.panel?.posts.some((x) => x.id === p.id) && (
+                    <button
+                      className="red"
+                      onClick={() => {
+                        if (confirm("Удалить публикацию?")) action("moderate");
+                      }}
+                    >
+                      Удалить как модератор
+                    </button>
+                  )}
                   <button onClick={() => action("mute")}>
                     {muted(target) ? "Показывать записи" : "Скрыть из ленты"}
                   </button>
@@ -666,6 +642,11 @@ function App() {
           <button onClick={() => M({ people: users })}>
             <UserRound />
           </button>
+          {data.panel && (
+            <button title="Управление" onClick={() => go(9)}>
+              <ShieldCheck />
+            </button>
+          )}
           {ava(me)}
         </section>
       </header>
@@ -683,7 +664,7 @@ function App() {
               <button onClick={() => go(page === 3 && key ? 3 : 0)}>
                 <ArrowLeft />
               </button>
-              <h2>{tabs[page] || "Обсуждение"}</h2>
+              <h2>{page === 9 ? "Управление" : tabs[page] || "Обсуждение"}</h2>
               <span />
               {page === 5 && (
                 <button onClick={() => go(7)}>
@@ -865,8 +846,19 @@ function App() {
               )}
             </>
           )}
+          {page === 9 && <Panel {...{ data, run, go, tell }} />}
           {page === 7 && (
             <article className="settings">
+              <h3>
+                @{me.id} · {roles[me.role]}
+              </h3>
+              {data.panel && (
+                <button onClick={() => go(9)}>
+                  <ShieldCheck />
+                  Управление
+                </button>
+              )}
+              {!me.demo && <PasswordForm {...{ run, tell }} />}
               <button onClick={() => M({ profile: true })}>
                 Изменить профиль
               </button>
