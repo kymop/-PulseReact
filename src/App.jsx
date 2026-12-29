@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Link2,
   House,
   UserRound,
   Heart,
@@ -174,7 +175,15 @@ function Auth({ reg, onLogin, tell }) {
     </article>
   );
 }
-function Card({ item: p, me, reload, tell, comment = false }) {
+function Card({
+  item: p,
+  me,
+  reload,
+  tell,
+  comment = false,
+  detail = false,
+  back,
+}) {
   const [editing, E] = useState(false),
     [comments, C] = useState(null),
     [busy, B] = useState(false);
@@ -186,6 +195,11 @@ function Card({ item: p, me, reload, tell, comment = false }) {
     try {
       await api(path, method, content ? { content } : undefined);
       E(false);
+      if (detail && method === "DELETE") {
+        back();
+        await reload(true);
+        return true;
+      }
       await reload();
       return true;
     } catch (e) {
@@ -205,18 +219,42 @@ function Card({ item: p, me, reload, tell, comment = false }) {
   useEffect(() => {
     C(null);
     E(false);
-  }, [me?.id]);
+    if (detail) load();
+  }, [me?.id, detail, p.id]);
   const Element = comment ? "div" : "article";
   return (
     <Element
-      className={comment ? "comment" : "post"}
+      className={comment ? "comment" : detail ? "post detail" : "post summary"}
+      onClick={(e) => {
+        if (
+          !detail &&
+          !comment &&
+          !editing &&
+          !e.target.closest("button,a,form,.discussion") &&
+          !window.getSelection()?.toString()
+        )
+          location.hash = "post/" + p.id;
+      }}
       id={(comment ? "comment" : "post") + p.id}
     >
       <section>
         <Avatar name={p.author.name} />
         <div className="who">
           <b>{p.author.name}</b>
-          <small>{stamp(p.createdAt)}</small>
+          <small>
+            {detail
+              ? new Date(p.createdAt).toLocaleString("ru", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : stamp(p.createdAt)}
+            {detail && p.updatedAt && p.updatedAt !== p.createdAt
+              ? " · изменено"
+              : ""}
+          </small>
         </div>
         <span />
         {isMine && (
@@ -287,14 +325,45 @@ function Card({ item: p, me, reload, tell, comment = false }) {
             <button
               title="Комментарии"
               aria-expanded={comments !== null}
-              onClick={() => (comments ? C(null) : load())}
+              onClick={() => {
+                if (!detail) return comments ? C(null) : load();
+                if (!comments) return load();
+                const node = document.querySelector(".discussion");
+                node?.scrollIntoView({ behavior: "smooth", block: "center" });
+                node?.querySelector("textarea")?.focus({ preventScroll: true });
+              }}
             >
               <MessageCircle />
               {p.commentsCount}
             </button>
+            <span />
+            {!detail ? (
+              <a className="more" href={"#post/" + p.id}>
+                Подробнее <ArrowUpRight />
+              </a>
+            ) : (
+              <button
+                title="Скопировать ссылку"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(location.href);
+                    tell("Ссылка скопирована");
+                  } catch {
+                    prompt("Ссылка на пост", location.href);
+                  }
+                }}
+              >
+                <Link2 />
+                Поделиться
+              </button>
+            )}
           </section>
+          {detail && !comments && (
+            <button onClick={load}>Загрузить комментарии</button>
+          )}
           {comments && (
             <div className="discussion">
+              {detail && <h3>Комментарии · {comments.length}</h3>}
               {comments.map((c) => (
                 <Card
                   key={c.id}
@@ -358,6 +427,62 @@ function People() {
     </article>
   );
 }
+function PostPage({ route, me, reload, tell, back }) {
+  const [item, setItem] = useState(null),
+    [error, setError] = useState("");
+  const [kind, id] = route.split("/");
+  const story =
+    kind === "story" && base && /^\d+$/.test(id) ? stories[Number(id)] : null;
+  async function fetchItem() {
+    if (story) return;
+    if (kind !== "post" || !/^\w+$/.test(id)) return setError("Пост не найден");
+    try {
+      const row = await api("/posts/" + id);
+      setItem(row);
+      setError("");
+    } catch (e) {
+      setError(e.status === 404 ? "Запись удалена или недоступна" : e.message);
+    }
+  }
+  useEffect(() => {
+    fetchItem();
+  }, [route]);
+  return (
+    <>
+      <section className="title">
+        <button title="Назад" onClick={back}>
+          <ArrowLeft />
+        </button>
+        <h2>Публикация</h2>
+      </section>
+      {story ? (
+        <article className="detail">
+          <b>Редакция Твабуги</b>
+          <p>{story[0]}</p>
+          <Source url={story[1]} />
+        </article>
+      ) : error ? (
+        <article>
+          {error}
+          <button onClick={fetchItem}>Повторить</button>
+        </article>
+      ) : item ? (
+        <Card
+          item={item}
+          detail
+          me={me}
+          tell={tell}
+          back={back}
+          reload={async (deleted) => {
+            await Promise.all([reload(), deleted ? null : fetchItem()]);
+          }}
+        />
+      ) : (
+        <center>Загрузка…</center>
+      )}
+    </>
+  );
+}
 function App() {
   const [route, R] = useState(location.hash.slice(1) || "feed"),
     [posts, P] = useState([]),
@@ -365,7 +490,6 @@ function App() {
     [ready, D] = useState(false),
     [error, T] = useState(""),
     [writing, setWriting] = useState(false),
-    [focus, F] = useState(null),
     [offline, O] = useState(false);
   const profile = route === "profile",
     auth = route === "login" || route === "register" || (!me && profile);
@@ -383,12 +507,26 @@ function App() {
     }
   }
   useEffect(() => {
-    function hash() {
+    const positions = new Map();
+    function hash(event) {
+      const previous = new URL(event.oldURL).hash.slice(1) || "feed";
+      const next = location.hash.slice(1) || "feed";
+      if (next.startsWith("post/") || next.startsWith("story/")) {
+        positions.set(previous, window.scrollY);
+        history.replaceState({ from: previous }, "", location.href);
+      }
       R(location.hash.slice(1) || "feed");
       T("");
-      F(null);
+
       setWriting(false);
-      scrollTo(0, 0);
+      requestAnimationFrame(() =>
+        scrollTo(
+          0,
+          previous.startsWith("post/") || previous.startsWith("story/")
+            ? positions.get(next) || 0
+            : 0,
+        ),
+      );
     }
     addEventListener("hashchange", hash);
     Promise.all([
@@ -428,14 +566,13 @@ function App() {
   }
   const shown = profile ? posts.filter((x) => x.authorId === me?.id) : posts;
   const top = [...posts].sort((a, b) => score(b) - score(a)).slice(0, 5);
+  const detail = route.startsWith("post/") || route.startsWith("story/");
+  function back() {
+    if (history.state?.from) history.back();
+    else location.hash = "feed";
+  }
   function jump(id) {
-    if (route !== "feed") location.hash = "feed";
-    setTimeout(() => {
-      F(id);
-      document
-        .getElementById("post" + id)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 80);
+    location.hash = "post/" + id;
   }
   return (
     <>
@@ -488,96 +625,109 @@ function App() {
       ) : (
         <div className="layout">
           <main>
-            {profile ? (
-              <article className="profile">
-                <section>
-                  <Avatar name={me.name} />
-                  <div className="who">
-                    <b>{me.name}</b>
-                    <small>{me.email || "@" + me.id}</small>
-                  </div>
-                  <span />
-                  <button
-                    onClick={async () => {
-                      try {
-                        await logout();
-                      } catch {}
-                      M(null);
-                      P([]);
-                      location.hash = "feed";
-                      await reload();
-                    }}
-                  >
-                    <LogOut />
-                    Выйти
-                  </button>
-                </section>
-                <div className="profileTools">
-                  <button
-                    className="primary create"
-                    aria-expanded={writing}
-                    aria-controls="new-post"
-                    onClick={() => setWriting(!writing)}
-                  >
-                    Создать пост ✏️
-                  </button>
-                  {!base && <PasswordForm run={changePassword} tell={tell} />}
-                </div>
-                {writing && (
-                  <div id="new-post">
-                    <Form
-                      submit={publish}
-                      cancel={() => setWriting(false)}
-                      focus
-                    />
-                  </div>
-                )}
-              </article>
-            ) : me ? null : (
-              <article className="welcome">
-                <b>Твабуга</b>
-                <p>
-                  Войдите, чтобы писать посты, комментировать и ставить лайки.
-                </p>
-                <section>
-                  <a className="primary" href="#login">
-                    Войти
-                  </a>
-                  <a href="#register">Регистрация</a>
-                </section>
-              </article>
-            )}
-            <section className="title">
-              <h2>{profile ? "Мои публикации" : "Лента"}</h2>
-              <span />
-              <button onClick={reload} title="Обновить">
-                <RefreshCw />
-              </button>
-            </section>
-            {offline && (
-              <article>
-                Нет связи с сервером.{" "}
-                <button onClick={reload}>Повторить</button>
-              </article>
-            )}
-            {!shown.length && !offline && (
-              <article>Пока нет публикаций</article>
-            )}
-            {shown.map((p) => (
-              <div key={p.id} className={focus === p.id ? "focus" : ""}>
-                <Card item={p} me={me} reload={reload} tell={tell} />
-              </div>
-            ))}
-            {base && !profile && (
+            {detail ? (
+              <PostPage key={route} {...{ route, me, reload, tell, back }} />
+            ) : (
               <>
-                <h2>Из открытых источников</h2>
-                {stories.map(([text, url]) => (
-                  <article key={url + text}>
-                    <b>Редакция Твабуги</b>
-                    <p>{text}</p>
-                    <Source url={url} />
+                {profile ? (
+                  <article className="profile">
+                    <section>
+                      <Avatar name={me.name} />
+                      <div className="who">
+                        <b>{me.name}</b>
+                        <small>{me.email || "@" + me.id}</small>
+                      </div>
+                      <span />
+                      <button
+                        onClick={async () => {
+                          try {
+                            await logout();
+                          } catch {}
+                          M(null);
+                          P([]);
+                          location.hash = "feed";
+                          await reload();
+                        }}
+                      >
+                        <LogOut />
+                        Выйти
+                      </button>
+                    </section>
+                    <div className="profileTools">
+                      <button
+                        className="primary create"
+                        aria-expanded={writing}
+                        aria-controls="new-post"
+                        onClick={() => setWriting(!writing)}
+                      >
+                        Создать пост ✏️
+                      </button>
+                      {!base && (
+                        <PasswordForm run={changePassword} tell={tell} />
+                      )}
+                    </div>
+                    {writing && (
+                      <div id="new-post">
+                        <Form
+                          submit={publish}
+                          cancel={() => setWriting(false)}
+                          focus
+                        />
+                      </div>
+                    )}
                   </article>
+                ) : me ? null : (
+                  <article className="welcome">
+                    <b>Твабуга</b>
+                    <p>
+                      Войдите, чтобы писать посты, комментировать и ставить
+                      лайки.
+                    </p>
+                    <section>
+                      <a className="primary" href="#login">
+                        Войти
+                      </a>
+                      <a href="#register">Регистрация</a>
+                    </section>
+                  </article>
+                )}
+                <section className="title">
+                  <h2>{profile ? "Мои публикации" : "Лента"}</h2>
+                  <span />
+                  <button onClick={reload} title="Обновить">
+                    <RefreshCw />
+                  </button>
+                </section>
+                {offline && (
+                  <article>
+                    Нет связи с сервером.{" "}
+                    <button onClick={reload}>Повторить</button>
+                  </article>
+                )}
+                {!shown.length && !offline && (
+                  <article>Пока нет публикаций</article>
+                )}
+                {shown.map((p) => (
+                  <div key={p.id}>
+                    <Card item={p} me={me} reload={reload} tell={tell} />
+                  </div>
                 ))}
+                {base && !profile && (
+                  <>
+                    <h2>Из открытых источников</h2>
+                    {stories.map(([text, url], index) => (
+                      <article key={url + text}>
+                        <b>Редакция Твабуги</b>
+                        <p>{text}</p>
+                        <section>
+                          <Source url={url} />
+                          <span />
+                          <a href={"#story/" + index}>Подробнее ↗</a>
+                        </section>
+                      </article>
+                    ))}
+                  </>
+                )}
               </>
             )}
           </main>

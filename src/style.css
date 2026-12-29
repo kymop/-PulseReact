@@ -447,3 +447,65 @@ center {
     gap: 0;
   }
 }
+.summary {
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.summary:hover {
+  border-color: #464d6a;
+}
+.summary .discussion {
+  cursor: auto;
+}
+.more {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  gap: 3px;
+  padding: 8px 0;
+}
+.more svg {
+  width: 16px;
+}
+.detail > p {
+  font-size: 18px;
+  line-height: 1.55;
+  margin: 18px 0;
+}
+.detail > .actions {
+  border-top: 1px solid var(--line);
+  margin: 16px 0 0;
+  padding-top: 8px;
+  gap: 10px;
+}
+.detail .discussion {
+  margin-top: 8px;
+}
+.detail .discussion h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+.detail .discussion .comment:first-of-type {
+  border: 0;
+  padding: 0;
+}
+.detail .discussion .compose {
+  margin-top: 16px;
+}
+@media (max-width: 420px) {
+  .detail > .actions {
+    gap: 2px;
+  }
+  .detail > .actions button {
+    font-size: 14px;
+  }
+  .detail .compose {
+    padding: 9px;
+  }
+  .detail .compose .primary {
+    padding: 9px 10px;
+  }
+  .detail .compose section {
+    gap: 4px;
+  }
+}
