@@ -1,3 +1,5 @@
+import { rest } from "./rest.js";
+import { stories } from "./src/news.js";
 import { createServer } from "node:http";
 import { load, save } from "./database.js";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
@@ -68,8 +70,22 @@ function seed() {
   return { users, posts, messages: [], sessions: {}, auth: {} };
 }
 let state = load(seed);
+if (!state.users.some((u) => u.editorial)) {
+  const next = structuredClone(state);
+  const editor = user("ed" + uid().slice(0, 8), "Редакция Твабуги");
+  editor.editorial = true;
+  next.users.push(editor);
+  const extras = stories.map(([text, source], i) =>
+    post(editor.id, text, 95 + i * 420, { source }),
+  );
+  next.posts = [...next.posts, ...extras].sort((a, b) => b.time - a.time);
+  save(next, state);
+  state = next;
+}
+state.posts.sort((a, b) => b.time - a.time);
 if (process.argv[2] === "admin") {
-  const id = process.argv[3]?.toLowerCase();
+  const login = process.argv[3]?.toLowerCase();
+  const id = state.users.find((x) => x.email && x.email === login)?.id || login;
   const u = state.users.find(
     (u) => u.id === id && Object.hasOwn(state.auth, id),
   );
@@ -105,7 +121,7 @@ function toggle(a, id) {
   return a.includes(id);
 }
 const hash = (pass, salt) => scryptSync(pass, salt, 64).toString("hex");
-function api(s, b, token, res, local) {
+function api(s, b, token, res, local, modern = false) {
   const a = b.action,
     find = (id) => s.users.find((u) => u.id === id);
   let me =
@@ -139,12 +155,12 @@ function api(s, b, token, res, local) {
         !first || local,
         "Создайте администратора на компьютере с сервером",
       );
-      me = user(id, str(b.name, 40) || id);
+      me = user(id, str(b.name, modern ? 100 : 40) || id);
       if (first) me.role = "admin";
       {
         check(
           typeof b.password === "string" &&
-            b.password.length >= 8 &&
+            b.password.length >= (modern ? 6 : 8) &&
             b.password.length <= 128,
           "Пароль от 8 до 128 символов",
         );
@@ -235,7 +251,7 @@ function api(s, b, token, res, local) {
   if (a === "moderate") {
     const item = s.posts.find((x) => x.id === b.post);
     permit(item && allowed(find(item.by)));
-    s.posts = s.posts.filter((x) => x !== item);
+    s.posts = s.posts.filter((x) => x !== item && x.reply !== item.id);
     log("Удалена запись", item.by);
   }
   function notify(u, text, link) {
@@ -243,7 +259,7 @@ function api(s, b, token, res, local) {
       u.notifications.unshift({ by: id, text, link, time: Date.now() });
   }
   if (a === "profile") {
-    me.name = str(b.name, 40) || id;
+    me.name = str(b.name, modern ? 100 : 40) || id;
     me.bio = str(b.bio, 180);
     if (b.avatar) {
       check(
@@ -418,6 +434,50 @@ createServer(async (req, res) => {
     return res.end(
       readFileSync("dist" + (req.url === "/" ? "/index.html" : req.url)),
     );
+  }
+  if (req.url.startsWith("/api/") || req.url === "/health") {
+    res.setHeader("Content-Type", "application/json");
+    try {
+      if (
+        req.headers.origin &&
+        new URL(req.headers.origin).host !== req.headers.host
+      )
+        throw Object.assign(Error("Другой источник"), { status: 403 });
+      let raw = "";
+      req.setEncoding("utf8");
+      for await (const chunk of req) {
+        raw += chunk;
+        check(raw.length < 20000);
+      }
+      const b = raw ? JSON.parse(raw) : {};
+      const local =
+        ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(
+          req.socket.remoteAddress,
+        ) &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(
+          new URL("http://" + req.headers.host).hostname,
+        );
+      const s = req.method === "GET" ? state : structuredClone(state);
+      const result = rest(
+        s,
+        req.url,
+        req.method,
+        b,
+        req.headers.authorization,
+        local,
+        api,
+        post,
+      );
+      if (s !== state) {
+        save(s, state);
+        state = s;
+      }
+      res.writeHead(result.status);
+      return res.end(JSON.stringify(result.body));
+    } catch (e) {
+      res.writeHead(e.status || 400);
+      return res.end(JSON.stringify({ error: e.message }));
+    }
   }
   if (req.url !== "/api" || req.method !== "POST") {
     res.writeHead(404);

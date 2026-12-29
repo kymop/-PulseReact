@@ -1,3 +1,4 @@
+import { contract } from "./contract.js";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -81,6 +82,7 @@ try {
   assert.equal((await a("state")).guest, true);
   await a("login", account);
   await a("delete", { post });
+  await contract("http://127.0.0.1:31825");
   console.log(
     "OK: accounts, follows, posts, votes, replies, alerts, chats, access control",
   );

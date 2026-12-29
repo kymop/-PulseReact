@@ -25,7 +25,7 @@ function Password({ name = "password", label = "Пароль", fresh = false }) 
           type={show ? "text" : "password"}
           autoComplete={fresh ? "new-password" : "current-password"}
           required
-          minLength={8}
+          minLength={name === "current" ? 6 : 8}
           maxLength={128}
           placeholder={fresh ? "Минимум 8 символов" : "Введите пароль"}
         />
@@ -38,100 +38,6 @@ function Password({ name = "password", label = "Пароль", fresh = false }) 
         </button>
       </div>
     </div>
-  );
-}
-export function Login({ run, data, route, tell }) {
-  const [busy, B] = useState(false);
-  const reg = route === "register" || (data.first && route !== "login");
-  async function submit(e) {
-    e.preventDefault();
-    const { name, id, password, again } = Object.fromEntries(
-      new FormData(e.target),
-    );
-    if (reg && password !== again) return tell("Пароли не совпадают");
-    B(true);
-    await run(reg ? "register" : "login", { name, id, password });
-    B(false);
-  }
-  return (
-    <main className="auth">
-      <div className="brand">
-        <img src="/logo.svg" alt="" />
-        Твабуга
-      </div>
-      <article>
-        <div className="authTabs">
-          <a className={!reg ? "active" : ""} href="#login">
-            Вход
-          </a>
-          <a className={reg ? "active" : ""} href="#register">
-            Регистрация
-          </a>
-        </div>
-        <h2>
-          {reg
-            ? data.first
-              ? "Создайте администратора"
-              : "Новый аккаунт"
-            : "Вход в Твабугу"}
-        </h2>
-        {data.first && (
-          <div className="hint">
-            <ShieldCheck />
-            {data.local
-              ? "Первый аккаунт получит права администратора. Следующие участники получат роль пользователя."
-              : "Сначала откройте http://127.0.0.1:3000 на компьютере с сервером и создайте администратора."}
-          </div>
-        )}
-        <form key={String(reg)} onSubmit={submit}>
-          {reg && (
-            <div className="field">
-              Имя
-              <input
-                name="name"
-                aria-label="Имя"
-                autoComplete="name"
-                placeholder="Как вас называть?"
-                maxLength={40}
-                required
-              />
-            </div>
-          )}
-          <div className="field">
-            Логин
-            <input
-              name="id"
-              aria-label="Логин"
-              placeholder="Например, kymop"
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck="false"
-              minLength={3}
-              maxLength={20}
-              required
-            />
-            {reg && (
-              <small>
-                От 3 до 20 символов. Начните с латинской буквы, дальше можно
-                использовать цифры и знак _.
-              </small>
-            )}
-          </div>
-          <Password fresh={reg} />
-          {reg && <Password name="again" label="Повторите пароль" fresh />}
-          <button
-            className="primary"
-            disabled={busy || (data.first && !data.local)}
-          >
-            {busy ? "Подождите…" : reg ? "Создать аккаунт" : "Войти"}
-            <ArrowRight />
-          </button>
-        </form>
-      </article>
-      <small>
-        <LockKeyhole size={15} /> Локальный сервер · SQLite
-      </small>
-    </main>
   );
 }
 export function PasswordForm({ run, tell }) {
@@ -234,7 +140,7 @@ export function Panel({ data, run, go, tell }) {
           return (
             <article key={x.id}>
               <section>
-                <button onClick={() => go(5, x.by)}>@{x.by}</button>
+                <b>{users.find((u) => u.id === x.by)?.name}</b>
                 <span />
                 <button
                   className="red"
@@ -260,7 +166,7 @@ export function Panel({ data, run, go, tell }) {
           <article key={x.id}>
             <section>
               <UserRound />
-              <button onClick={() => go(5, x.id)}>{u.name}</button>
+              <b>{u.name}</b>
               <span />
               <small>@{x.id}</small>
             </section>
