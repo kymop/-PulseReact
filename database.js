@@ -9,13 +9,23 @@ const old = db
 if (old && path !== ":memory:" && !existsSync(path + ".bak"))
   copyFileSync(path, path + ".bak", constants.COPYFILE_EXCL);
 db.exec(`
-CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,role TEXT NOT NULL CHECK(role IN ('admin','manager','user')), disabled INTEGER NOT NULL, profile TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,disabled INTEGER NOT NULL, profile TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY REFERENCES users(id), salt TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, id TEXT NOT NULL REFERENCES users(id), until INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, author TEXT NOT NULL REFERENCES users(id), data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY, sender TEXT NOT NULL REFERENCES users(id), recipient TEXT NOT NULL REFERENCES users(id), data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY, data TEXT NOT NULL);
 `);
+if (
+  db
+    .prepare("PRAGMA table_info(users)")
+    .all()
+    .some((c) => c.name === "role")
+) {
+  if (path !== ":memory:" && !existsSync(path + ".pre-profile.bak"))
+    copyFileSync(path, path + ".pre-profile.bak", constants.COPYFILE_EXCL);
+  db.exec("ALTER TABLE users DROP COLUMN role");
+}
 const all = (table) =>
   db.prepare("SELECT * FROM " + table + " ORDER BY rowid").all();
 export function load(seed) {
@@ -24,7 +34,7 @@ export function load(seed) {
       ? JSON.parse(db.prepare("SELECT data FROM state WHERE id=1").get().data)
       : seed();
     for (const u of s.users) {
-      u.role = "user";
+      delete u.role;
       u.disabled = false;
     }
     s.audit = [];
@@ -34,7 +44,7 @@ export function load(seed) {
   return {
     users: all("users").map((r) => ({
       ...JSON.parse(r.profile),
-      role: r.role,
+
       disabled: !!r.disabled,
     })),
     auth: Object.fromEntries(
@@ -56,13 +66,13 @@ export function save(s, prev, migrate = false) {
   db.exec("BEGIN IMMEDIATE");
   try {
     const upsert = db.prepare(
-      "INSERT INTO users VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET role=excluded.role, disabled=excluded.disabled, profile=excluded.profile",
+      "INSERT INTO users VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET disabled=excluded.disabled, profile=excluded.profile",
     );
     const before = new Map(prev?.users.map((u) => [u.id, JSON.stringify(u)]));
     for (const u of s.users) {
       if (before.get(u.id) === JSON.stringify(u)) continue;
-      const { role, disabled, ...profile } = u;
-      upsert.run(u.id, role, +!!disabled, JSON.stringify(profile));
+      const { disabled, ...profile } = u;
+      upsert.run(u.id, +!!disabled, JSON.stringify(profile));
     }
     const cred = db.prepare("INSERT OR REPLACE INTO credentials VALUES(?,?,?)");
     for (const [id, c] of Object.entries(s.auth))

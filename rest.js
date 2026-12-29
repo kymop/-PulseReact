@@ -8,7 +8,7 @@ export function rest(s, path, method, b, authorization, local, api, post) {
   const get = is("GET");
   const done = (body, status = 200) => ({ body, status });
   const find = (id) => s.users.find((u) => u.id === id);
-  const safe = ({ id, name, email, role }) => ({ id, name, email, role });
+  const safe = ({ id, name, email }) => ({ id, name, email });
   const session = (k) =>
     Object.hasOwn(s.sessions, k) && s.sessions[k].until > Date.now()
       ? find(s.sessions[k].id)
@@ -91,7 +91,7 @@ export function rest(s, path, method, b, authorization, local, api, post) {
     if (reg) u.email = email;
     return done({ user: safe(u), ...issue(u) }, reg ? 201 : 200);
   }
-  if (!get || path.startsWith("/api/auth/") || path === "/api/manage")
+  if (!get || path.startsWith("/api/auth/"))
     requireThat(me && !me.disabled, 401, "Войдите в аккаунт");
   if (path === "/api/auth/me" && get) return done(safe(me));
   if (path === "/api/auth/logout" && is("POST")) {
@@ -100,15 +100,15 @@ export function rest(s, path, method, b, authorization, local, api, post) {
     if (session(k) === me) delete s.sessions[k];
     return done({ ok: true });
   }
-  if (path === "/api/manage") {
-    const action = get ? "state" : b.action;
-    requireThat(
-      ["state", "moderate", "role", "suspend", "password"].includes(action),
-      400,
-      "Недоступно",
+  if (path === "/api/auth/password" && is("POST")) {
+    api(
+      s,
+      { current: b.current, password: b.password, action: "password" },
+      access,
+      null,
+      local,
     );
-    const { panel, users } = api(s, { ...b, action }, access, null, local);
-    return done({ panel, users: users.map(({ id, name }) => ({ id, name })) });
+    return done({ ok: true });
   }
   const match = path.match(
     /^\/api\/(posts|comments)(?:\/([a-z0-9]+))?(?:\/(comments|like))?$/,

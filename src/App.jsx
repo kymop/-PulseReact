@@ -9,13 +9,12 @@ import {
   Pencil,
   LogOut,
   ArrowUpRight,
-  ShieldCheck,
   ArrowLeft,
   RefreshCw,
   Send,
 } from "lucide-react";
 import { api, base, remember, active, logout } from "./client.js";
-import { Panel, roles, PasswordForm } from "./Accounts.jsx";
+import { PasswordForm } from "./Accounts.jsx";
 import { people, stories } from "./news.js";
 import "./style.css";
 const stamp = (x) =>
@@ -39,6 +38,7 @@ function Avatar({ name }) {
   );
 }
 function Form({
+  focus = false,
   value = "",
   limit = 280,
   submit,
@@ -64,6 +64,7 @@ function Form({
       }}
     >
       <textarea
+        autoFocus={focus}
         rows={limit === 280 ? 2 : 1}
         aria-label={placeholder}
         placeholder={placeholder}
@@ -363,7 +364,7 @@ function App() {
     [me, M] = useState(null),
     [ready, D] = useState(false),
     [error, T] = useState(""),
-    [panel, H] = useState(null),
+    [writing, setWriting] = useState(false),
     [focus, F] = useState(null),
     [offline, O] = useState(false);
   const profile = route === "profile",
@@ -386,7 +387,7 @@ function App() {
       R(location.hash.slice(1) || "feed");
       T("");
       F(null);
-      H(null);
+      setWriting(false);
       scrollTo(0, 0);
     }
     addEventListener("hashchange", hash);
@@ -405,14 +406,9 @@ function App() {
     const t = setTimeout(() => T(""), 4200);
     return () => clearTimeout(t);
   }, [error]);
-  async function manage(action = "state", args = {}) {
+  async function changePassword(args) {
     try {
-      const data =
-        action === "state"
-          ? await api("/manage")
-          : await api("/manage", "POST", { ...args, action });
-      if (action !== "password") H(data);
-      if (action === "moderate") await reload();
+      await api("/auth/password", "POST", args);
       return true;
     } catch (e) {
       tell(e.message);
@@ -422,6 +418,8 @@ function App() {
   async function publish(content) {
     try {
       await api("/posts", "POST", { content });
+      setWriting(false);
+      tell("Пост опубликован");
       await reload();
       return true;
     } catch (e) {
@@ -514,27 +512,28 @@ function App() {
                     Выйти
                   </button>
                 </section>
-                {!base && (
-                  <>
-                    <section>
-                      <small>{roles[me.role]}</small>
-                      <span />
-                      {me.role !== "user" && (
-                        <button onClick={() => (panel ? H(null) : manage())}>
-                          <ShieldCheck />
-                          {panel ? "Закрыть" : "Управление"}
-                        </button>
-                      )}
-                    </section>
-                    <PasswordForm run={manage} tell={tell} />
-                  </>
+                <div className="profileTools">
+                  <button
+                    className="primary create"
+                    aria-expanded={writing}
+                    aria-controls="new-post"
+                    onClick={() => setWriting(!writing)}
+                  >
+                    Создать пост ✏️
+                  </button>
+                  {!base && <PasswordForm run={changePassword} tell={tell} />}
+                </div>
+                {writing && (
+                  <div id="new-post">
+                    <Form
+                      submit={publish}
+                      cancel={() => setWriting(false)}
+                      focus
+                    />
+                  </div>
                 )}
               </article>
-            ) : me ? (
-              <article>
-                <Form submit={publish} />
-              </article>
-            ) : (
+            ) : me ? null : (
               <article className="welcome">
                 <b>Твабуга</b>
                 <p>
@@ -548,48 +547,37 @@ function App() {
                 </section>
               </article>
             )}
-            {profile && panel ? (
-              <Panel
-                data={{ ...panel, me }}
-                run={manage}
-                go={() => H(null)}
-                tell={tell}
-              />
-            ) : (
+            <section className="title">
+              <h2>{profile ? "Мои публикации" : "Лента"}</h2>
+              <span />
+              <button onClick={reload} title="Обновить">
+                <RefreshCw />
+              </button>
+            </section>
+            {offline && (
+              <article>
+                Нет связи с сервером.{" "}
+                <button onClick={reload}>Повторить</button>
+              </article>
+            )}
+            {!shown.length && !offline && (
+              <article>Пока нет публикаций</article>
+            )}
+            {shown.map((p) => (
+              <div key={p.id} className={focus === p.id ? "focus" : ""}>
+                <Card item={p} me={me} reload={reload} tell={tell} />
+              </div>
+            ))}
+            {base && !profile && (
               <>
-                <section className="title">
-                  <h2>{profile ? "Мои публикации" : "Лента"}</h2>
-                  <span />
-                  <button onClick={reload} title="Обновить">
-                    <RefreshCw />
-                  </button>
-                </section>
-                {offline && (
-                  <article>
-                    Нет связи с сервером.{" "}
-                    <button onClick={reload}>Повторить</button>
+                <h2>Из открытых источников</h2>
+                {stories.map(([text, url]) => (
+                  <article key={url + text}>
+                    <b>Редакция Твабуги</b>
+                    <p>{text}</p>
+                    <Source url={url} />
                   </article>
-                )}
-                {!shown.length && !offline && (
-                  <article>Пока нет публикаций</article>
-                )}
-                {shown.map((p) => (
-                  <div key={p.id} className={focus === p.id ? "focus" : ""}>
-                    <Card item={p} me={me} reload={reload} tell={tell} />
-                  </div>
                 ))}
-                {base && !profile && (
-                  <>
-                    <h2>Из открытых источников</h2>
-                    {stories.map(([text, url]) => (
-                      <article key={url + text}>
-                        <b>Редакция Твабуги</b>
-                        <p>{text}</p>
-                        <Source url={url} />
-                      </article>
-                    ))}
-                  </>
-                )}
               </>
             )}
           </main>

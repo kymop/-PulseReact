@@ -25,24 +25,12 @@ try {
     b = client(),
     other = client();
   const account = { name: "Anna", id: "anna", password: "only-test-123" };
-  assert.equal((await a("register", account)).me.role, "admin");
+  assert.equal((await a("register", account)).me.role, undefined);
   await b("register", { ...account, name: "Boris", id: "boris" });
   const third = { ...account, id: "carol", role: "admin" };
-  assert.equal((await other("register", third)).me.role, "user");
+  assert.equal((await other("register", third)).me.role, undefined);
   await other("role", { target: "boris", role: "admin" }, 403);
   await a("role", { target: "anna", role: "user" }, 403);
-  await a("role", { target: "boris", role: "manager" });
-  assert.equal((await b("state")).me.role, "manager");
-  await b("role", { target: "carol", role: "admin" }, 403);
-  await b("suspend", { target: "anna", disabled: true }, 403);
-  const temp = (await other("publish", { text: "test" })).posts[0].id;
-  await b("moderate", { post: temp });
-  await b("suspend", { target: "carol", disabled: true });
-  assert.equal((await other("state")).guest, true);
-  await other("publish", { text: "blocked" }, 401);
-  await other("login", third, 403);
-  await b("suspend", { target: "carol", disabled: false });
-  await other("login", third);
   const duplicate = client();
   await duplicate("login", third);
   await other("password", {
@@ -76,7 +64,7 @@ try {
   assert.equal((await other("state")).messages.length, 0);
   await a("block", { target: "boris" });
   await b("message", { target: "anna", text: "test" }, 400);
-  await a("role", { target: "boris", role: "user" });
+  await a("role", { target: "boris", role: "user" }, 403);
   await b("suspend", { target: "carol", disabled: true }, 403);
   await a("logout");
   assert.equal((await a("state")).guest, true);

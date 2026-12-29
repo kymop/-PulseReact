@@ -42,9 +42,7 @@ button,
 nav a,
 .primary,
 .source,
-.people a,
-.switch,
-.roleRow {
+.people a {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -325,20 +323,38 @@ select {
   right: 4px;
   top: 10px;
 }
-.roleRow,
-.switch {
-  justify-content: space-between;
+.profileTools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
-  margin: 10px 0;
+  margin-top: 16px;
 }
-.roleRow select {
-  width: auto;
+.profileTools form {
+  width: 100%;
 }
-.panel button {
-  overflow-wrap: anywhere;
+.profileTools .create {
+  flex: 1;
 }
-.panel article:first-child > small {
-  margin-top: 8px;
+#new-post {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+#new-post textarea {
+  min-height: 96px;
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 12px;
+  outline-color: var(--accent);
+}
+@media (max-width: 480px) {
+  .profileTools .create {
+    flex-basis: 100%;
+  }
+  .profileTools > button:not(.create) {
+    margin: auto;
+  }
 }
 .toast {
   position: fixed;
@@ -419,12 +435,6 @@ center {
   }
   .bar {
     padding: 0 10px;
-  }
-  .switch {
-    gap: 4px;
-  }
-  .switch button {
-    padding: 7px;
   }
   .comment section,
   .post section {

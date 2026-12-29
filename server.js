@@ -9,7 +9,7 @@ const user = (id, name, bio = "") => ({
   id,
   name,
   bio,
-  role: "user",
+
   disabled: false,
   following: [],
   blocked: [],
@@ -83,28 +83,6 @@ if (!state.users.some((u) => u.editorial)) {
   state = next;
 }
 state.posts.sort((a, b) => b.time - a.time);
-if (process.argv[2] === "admin") {
-  const login = process.argv[3]?.toLowerCase();
-  const id = state.users.find((x) => x.email && x.email === login)?.id || login;
-  const u = state.users.find(
-    (u) => u.id === id && Object.hasOwn(state.auth, id),
-  );
-  if (!u) throw Error("Укажите ник зарегистрированного пользователя");
-  const next = structuredClone(state);
-  Object.assign(
-    next.users.find((x) => x.id === id),
-    { role: "admin", disabled: false },
-  );
-  next.audit.push({
-    time: Date.now(),
-    by: "local",
-    text: "Назначен администратор",
-    target: id,
-  });
-  save(next, state);
-  console.log("Администратор @" + id);
-  process.exit(0);
-}
 function permit(condition, message = "Недостаточно прав") {
   if (!condition) throw Object.assign(Error(message), { status: 403 });
 }
@@ -128,7 +106,7 @@ function api(s, b, token, res, local, modern = false) {
     Object.hasOwn(s.sessions, token) && s.sessions[token].until > Date.now()
       ? find(s.sessions[token].id)
       : null;
-  const first = Object.keys(s.auth).length === 0;
+
   if (a === "register" || a === "login") {
     const id = str(b.id, 20).toLowerCase();
     check(
@@ -151,12 +129,8 @@ function api(s, b, token, res, local, modern = false) {
       permit(!me.disabled, "Доступ к аккаунту приостановлен");
     } else {
       check(!find(id), "Ник уже занят");
-      permit(
-        !first || local,
-        "Создайте администратора на компьютере с сервером",
-      );
       me = user(id, str(b.name, modern ? 100 : 40) || id);
-      if (first) me.role = "admin";
+
       {
         check(
           typeof b.password === "string" &&
@@ -186,46 +160,19 @@ function api(s, b, token, res, local, modern = false) {
   if (!me || me.disabled) {
     if (!["state", "logout"].includes(a))
       throw Object.assign(Error("Войдите в аккаунт"), { status: 401 });
-    return { guest: true, first, local };
+    return { guest: true };
   }
-  const admin = me.role === "admin",
-    staff = admin || me.role === "manager";
-  const allowed = (u) => staff && u && u !== me && (admin || u.role === "user");
+  permit(!["role", "moderate", "suspend"].includes(a), "Недоступно");
   function revoke(target) {
     for (const [k, v] of Object.entries(s.sessions))
       if (v.id === target && k !== token) delete s.sessions[k];
   }
-  function log(text, target) {
-    s.audit.push({ time: Date.now(), by: me.id, text, target });
-  }
-
   const id = me.id,
     ok = (u) => u && !u.blocked.includes(id) && !me.blocked.includes(u.id);
   const other = find(b.target),
     get = (k) => s.posts.find((x) => x.id === k && ok(find(x.by))),
     p = get(b.post);
 
-  if (a === "role") {
-    permit(admin && other && other !== me && Object.hasOwn(s.auth, other.id));
-    check(["admin", "manager", "user"].includes(b.role));
-    other.role = b.role;
-    log(
-      "Роль → " +
-        { admin: "админ", manager: "менеджер", user: "пользователь" }[b.role],
-      other.id,
-    );
-  }
-  if (a === "suspend") {
-    permit(
-      allowed(other) &&
-        Object.hasOwn(s.auth, other.id) &&
-        other.role !== "admin",
-    );
-    check(typeof b.disabled === "boolean");
-    other.disabled = b.disabled;
-    if (other.disabled) revoke(other.id);
-    log(other.disabled ? "Доступ закрыт" : "Доступ восстановлен", other.id);
-  }
   if (a === "password") {
     const rec = s.auth[id];
     check(
@@ -247,12 +194,6 @@ function api(s, b, token, res, local, modern = false) {
     const salt = uid();
     s.auth[id] = { salt, hash: hash(b.password, salt) };
     revoke(id);
-  }
-  if (a === "moderate") {
-    const item = s.posts.find((x) => x.id === b.post);
-    permit(item && allowed(find(item.by)));
-    s.posts = s.posts.filter((x) => x !== item && x.reply !== item.id);
-    log("Удалена запись", item.by);
   }
   function notify(u, text, link) {
     if (u && u !== me && ok(u) && !u.muted.includes(id))
@@ -374,25 +315,6 @@ function api(s, b, token, res, local, modern = false) {
       if (m.to === id && m.by === b.target) m.seen = true;
   return {
     me,
-    ...(staff
-      ? {
-          panel: {
-            accounts: s.users
-              .filter((u) => Object.hasOwn(s.auth, u.id))
-              .map(({ id, role, disabled }) => ({ id, role, disabled })),
-            audit: s.audit.slice(-50).reverse(),
-            posts: s.posts
-              .filter((x) => allowed(find(x.by)))
-              .map(({ id, by, text, image, time }) => ({
-                id,
-                by,
-                text,
-                image,
-                time,
-              })),
-          },
-        }
-      : {}),
     users: s.users.map(({ id, name, bio, avatar, following, pin }) => ({
       id,
       name,
